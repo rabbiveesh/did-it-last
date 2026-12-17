@@ -1,16 +1,18 @@
-<script setup lang="ts">
+<script setup lang="ts" generic="E">
 import { computed } from 'vue'
 
-import type { Conflict, ItemOp } from '@/core'
-import { editLabel, fieldLabel } from '@/conflicts'
+import type { Change, Conflict, Edit } from '@/core'
+import type { Wording } from '@/conflicts'
 
-const props = defineProps<{ conflict: Conflict }>()
-const emit = defineEmits<{ choose: [op: ItemOp] }>()
+const props = defineProps<{ conflict: Conflict<Change<E>>; wording: (edit: E) => Wording }>()
+const emit = defineEmits<{ choose: [op: Edit<E>] }>()
 
 // A field conflict's options are all `set` edits of the same field.
 const options = computed(() =>
   props.conflict.kind === 'field'
-    ? props.conflict.options.flatMap((c) => (c.edit.op === 'set' ? [c.edit.value] : []))
+    ? props.conflict.options.flatMap((c) =>
+        c.edit.op === 'set' ? [{ edit: c.edit.value, ...props.wording(c.edit.value) }] : [],
+      )
     : [],
 )
 </script>
@@ -18,18 +20,17 @@ const options = computed(() =>
 <template>
   <v-card v-if="conflict.kind === 'field'" variant="tonal" color="warning" class="mb-4 pa-4">
     <p class="mb-3">
-      <strong>{{ fieldLabel[options[0]!.field] }}</strong> was changed on two devices. Which one is
-      right?
+      <strong>{{ options[0]?.field }}</strong> was changed on two devices. Which one is right?
     </p>
     <v-btn
-      v-for="edit in options"
-      :key="editLabel(edit)"
+      v-for="option in options"
+      :key="option.value"
       block
       variant="outlined"
       class="mb-2"
-      @click="emit('choose', { op: 'set', value: edit })"
+      @click="emit('choose', { op: 'set', value: option.edit })"
     >
-      {{ editLabel(edit) }}
+      {{ option.value }}
     </v-btn>
   </v-card>
   <v-card v-else variant="tonal" color="warning" class="mb-4 pa-4">

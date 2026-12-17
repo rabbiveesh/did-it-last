@@ -2,7 +2,7 @@
 import { onMounted } from 'vue'
 
 import { useItemsStore } from '@/stores/items'
-import { lastedLabel } from '@/lifespan'
+import { boughtLabel, lastedLabel } from '@/lifespan'
 
 const items = useItemsStore()
 onMounted(items.refreshToday)
@@ -20,6 +20,13 @@ onMounted(items.refreshToday)
     class="mb-4"
     text="Some items were changed on two devices at once. Open the marked ones to choose what to keep."
   />
+  <v-alert
+    v-if="items.productConflicts.length"
+    type="warning"
+    variant="tonal"
+    class="mb-4"
+    text="Something was renamed or put together on two devices at once. Open it to choose what to keep."
+  />
 
   <v-card v-if="items.rows.length === 0" variant="tonal" class="pa-6 text-center">
     Nothing here yet. Add the things you want to keep an eye on.
@@ -30,12 +37,15 @@ onMounted(items.refreshToday)
       v-for="row in items.rows"
       :key="row.item.id"
       :to="`/items/${row.item.id}`"
-      :title="row.item.name"
-      :subtitle="`Bought ${row.item.boughtOn}`"
+      :title="row.title"
+      :subtitle="boughtLabel(row)"
     >
       <template #append>
         <v-icon
-          v-if="items.conflictsFor(row.item.id).length"
+          v-if="
+            items.conflictsFor(row.item.id).length ||
+            (row.productId && items.productConflictsFor(row.productId).length)
+          "
           icon="mdi-alert-circle"
           color="warning"
           class="mr-2"

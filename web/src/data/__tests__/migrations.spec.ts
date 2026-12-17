@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { migrate, UnsupportedDataError } from '../migrations'
-import { SCHEMA_VERSION } from '../schema'
+import { migrateItemChange as migrate, UnsupportedDataError } from '../migrations'
+import { ITEM_FORMAT as SCHEMA_VERSION } from '../schema'
 
 const change = {
   id: 'phone.1.0',
@@ -15,6 +15,10 @@ const change = {
 describe('saved changes', () => {
   it('loads a change saved by the current version unchanged', () => {
     expect(migrate({ v: SCHEMA_VERSION, change: structuredClone(change) })).toEqual(change)
+  })
+
+  it('loads a change saved before products existed unchanged', () => {
+    expect(migrate({ v: 1, change: structuredClone(change) })).toEqual(change)
   })
 
   it('refuses a change from a newer version of the app instead of guessing', () => {

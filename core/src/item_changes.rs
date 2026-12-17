@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use tsify::Tsify;
 
+use crate::conflicts::{conflicts, Conflict};
 use crate::items::Item;
 use change_graph::{Change, Edit, Record};
 
@@ -14,6 +15,8 @@ pub enum ItemEdit {
     Name(String),
     BoughtOn(#[tsify(type = "string")] NaiveDate),
     EndedOn(#[tsify(type = "string | null")] Option<NaiveDate>),
+    /// Which product it is a purchase of; `None` unlinks it.
+    Product(#[tsify(type = "string | null")] Option<String>),
 }
 
 #[derive(Tsify, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -22,6 +25,7 @@ pub enum ItemField {
     Name,
     BoughtOn,
     EndedOn,
+    Product,
 }
 
 /// A change to an item, as the app and storage see it.
@@ -40,6 +44,7 @@ pub struct ItemDraft {
     name: Option<String>,
     bought_on: Option<NaiveDate>,
     ended_on: Option<NaiveDate>,
+    product: Option<String>,
 }
 
 impl Record for ItemDraft {
@@ -51,6 +56,7 @@ impl Record for ItemDraft {
             ItemEdit::Name(_) => ItemField::Name,
             ItemEdit::BoughtOn(_) => ItemField::BoughtOn,
             ItemEdit::EndedOn(_) => ItemField::EndedOn,
+            ItemEdit::Product(_) => ItemField::Product,
         }
     }
 
@@ -59,6 +65,7 @@ impl Record for ItemDraft {
             ItemEdit::Name(name) => self.name = Some(name.clone()),
             ItemEdit::BoughtOn(date) => self.bought_on = Some(*date),
             ItemEdit::EndedOn(date) => self.ended_on = *date,
+            ItemEdit::Product(id) => self.product = id.clone(),
         }
     }
 }
@@ -70,25 +77,9 @@ impl ItemDraft {
             name: self.name?,
             bought_on: self.bought_on?,
             ended_on: self.ended_on,
+            product: self.product,
         })
     }
-}
-
-/// Something the user has to settle because two devices disagreed.
-#[derive(Tsify, Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Conflict {
-    /// The same field was changed on two devices; `options` are the competing changes,
-    /// newest first. The item shows the first until the user picks.
-    #[serde(rename_all = "camelCase")]
-    Field {
-        item_id: String,
-        options: Vec<ItemChange>,
-    },
-    /// One device deleted the item while another was still changing (or restoring) it.
-    /// The item stays in the list until the user decides.
-    #[serde(rename_all = "camelCase")]
-    DeletedWhileEdited { item_id: String },
 }
 
 /// The list as the change log says it is now.
@@ -96,7 +87,7 @@ pub enum Conflict {
 #[serde(rename_all = "camelCase")]
 pub struct Ledger {
     pub items: Vec<Item>,
-    pub conflicts: Vec<Conflict>,
+    pub conflicts: Vec<Conflict<ItemChange>>,
 }
 
 /// Replays the log into the current list and the conflicts waiting for the user.
@@ -106,25 +97,11 @@ pub fn ledger(changes: &[Change<ItemEdit>]) -> Ledger {
         conflicts: Vec::new(),
     };
     for merged in change_graph::merge::<ItemDraft>(changes) {
-        let mut keep_or_delete = merged.deleted_while_edited;
-        for options in merged.clashes {
-            if options.iter().any(|c| matches!(c.edit, Edit::Deleted(_))) {
-                // Deleted on one device, restored on another: the same keep-or-delete call.
-                keep_or_delete = true;
-            } else {
-                ledger.conflicts.push(Conflict::Field {
-                    item_id: merged.id.clone(),
-                    options: options.into_iter().map(ItemChange).collect(),
-                });
-            }
-        }
-        if keep_or_delete {
-            ledger.conflicts.push(Conflict::DeletedWhileEdited {
-                item_id: merged.id.clone(),
-            });
-        }
-        if !merged.deleted || keep_or_delete {
-            ledger.items.extend(merged.record.finish(&merged.id));
+        let id = merged.id.clone();
+        let (draft, conflicts, shown) = conflicts(merged, ItemChange);
+        ledger.conflicts.extend(conflicts);
+        if shown {
+            ledger.items.extend(draft.finish(&id));
         }
     }
     ledger
@@ -141,6 +118,10 @@ pub fn item_edits(before: Option<&Item>, after: &Item) -> Vec<Edit<ItemEdit>> {
     }
     if before.map(|b| b.ended_on) != Some(after.ended_on) {
         edits.push(ItemEdit::EndedOn(after.ended_on));
+    }
+    // A new item without a product has nothing to record for it.
+    if before.map_or(&None, |b| &b.product) != &after.product {
+        edits.push(ItemEdit::Product(after.product.clone()));
     }
     edits.into_iter().map(Edit::Set).collect()
 }
@@ -167,6 +148,7 @@ mod tests {
             name: "Kettle".to_string(),
             bought_on: date("2026-01-01"),
             ended_on: None,
+            product: None,
         }
     }
 
@@ -338,7 +320,7 @@ mod tests {
         assert_eq!(
             ledger.conflicts,
             [Conflict::DeletedWhileEdited {
-                item_id: "k".into()
+                record_id: "k".into()
             }]
         );
     }
@@ -400,7 +382,7 @@ mod tests {
         assert_eq!(
             ledger.conflicts,
             [Conflict::DeletedWhileEdited {
-                item_id: "k".into()
+                record_id: "k".into()
             }]
         );
     }

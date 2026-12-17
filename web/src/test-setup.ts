@@ -10,6 +10,21 @@ class ResizeObserverStub {
   disconnect() {}
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+// Menus (a combobox's suggestions) place themselves against the visual viewport.
+if (typeof window !== 'undefined') {
+  globalThis.visualViewport ??= Object.assign(new EventTarget(), {
+    width: window.innerWidth,
+    height: window.innerHeight,
+    offsetLeft: 0,
+    offsetTop: 0,
+    pageLeft: 0,
+    pageTop: 0,
+    scale: 1,
+    onresize: null,
+    onscroll: null,
+    onscrollend: null,
+  }) as unknown as VisualViewport
+}
 
 // Unmount whatever a test mounted, then drop what Vuetify left in the body
 // (the overlay container that dialogs teleport into).
