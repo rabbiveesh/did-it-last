@@ -1,29 +1,43 @@
-import type { ItemChange } from '@/core'
-import { SCHEMA_VERSION, type StoredChange } from './schema'
+import type { ItemChange, ProductChange } from '@/core'
+import { ITEM_FORMAT, PRODUCT_FORMAT, type StoredChange } from './schema'
 
-/** One step per version: migrations[n] upgrades a stored change from version n to n + 1. */
-const migrations: Record<number, (change: Record<string, unknown>) => Record<string, unknown>> = {
+type Change = Record<string, unknown>
+/** One step per version: steps[n] upgrades a stored change from version n to n + 1. */
+type Steps = Record<number, (change: Change) => Change>
+
+const itemSteps: Steps = {
+  // v2 only added the `product` field: every v1 change is a valid v2 change.
+  1: (change) => change,
+}
+
+const productSteps: Steps = {
   // None yet: v1 is the first version.
 }
 
 export class UnsupportedDataError extends Error {}
 
-/** Upgrades one stored change of any known version to the current format. */
-export function migrate(raw: unknown): ItemChange {
-  const stored = raw as Partial<StoredChange> | null
+/** Upgrades one stored change of any known version to format `current`. */
+function migrate(raw: unknown, current: number, steps: Steps): Change {
+  const stored = raw as Partial<StoredChange<unknown>> | null
   if (typeof stored?.v !== 'number' || typeof stored.change !== 'object') {
     throw new UnsupportedDataError('A saved change has no version number')
   }
-  if (stored.v > SCHEMA_VERSION) {
+  if (stored.v > current) {
     throw new UnsupportedDataError(
       `Some changes were saved by a newer version of the app (v${stored.v}); please update the app`,
     )
   }
-  let change = stored.change as unknown as Record<string, unknown>
-  for (let v = stored.v; v < SCHEMA_VERSION; v++) {
-    const step = migrations[v]
+  let change = stored.change as Change
+  for (let v = stored.v; v < current; v++) {
+    const step = steps[v]
     if (!step) throw new UnsupportedDataError(`No migration from v${v}`)
     change = step(change)
   }
-  return change as unknown as ItemChange
+  return change
 }
+
+export const migrateItemChange = (raw: unknown) =>
+  migrate(raw, ITEM_FORMAT, itemSteps) as unknown as ItemChange
+
+export const migrateProductChange = (raw: unknown) =>
+  migrate(raw, PRODUCT_FORMAT, productSteps) as unknown as ProductChange

@@ -9,6 +9,12 @@ export const routes: RouteRecordRaw[] = [
     component: () => import('@/views/ItemView.vue'),
     props: true,
   },
+  {
+    path: '/products/:id',
+    name: 'product',
+    component: () => import('@/views/ProductView.vue'),
+    props: true,
+  },
 ]
 
 // Hash history: GitHub Pages has no server-side rewrites for deep links.
